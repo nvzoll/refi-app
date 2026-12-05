@@ -55,7 +55,7 @@ const SelectComboBox = ({
   });
 
   return (
-    <div className={className}>
+    <div className={classNames("relative", className)}>
       <div className="relative">
         <Input {...getInputProps({ className: "pr-4 truncate" })} isCompact />
         <button
@@ -83,7 +83,7 @@ const SelectComboBox = ({
       <ul
         {...getMenuProps({ style: { minWidth: "100px" } })}
         className={classNames(
-          "absolute z-20 max-w-md w-auto overflow-y-auto bg-white border border-gray-300 shadow-md max-h-64 top-8",
+          "absolute z-20 max-w-md w-auto overflow-y-auto bg-white border border-gray-300 shadow-md max-h-64 top-8 text-sm text-gray-900 dark:bg-gray-800 dark:border-gray-600 dark:text-gray-200",
           {
             "opacity-0 pointer-events-none":
               !isOpen || visibleItems.length === 0,
@@ -95,7 +95,7 @@ const SelectComboBox = ({
             key={`${item}${index}`}
             {...getItemProps({ item, index })}
             className={classNames("h-7 p-1 truncate cursor-pointer", {
-              ["bg-blue-200"]: highlightedIndex === index,
+              ["bg-blue-200 dark:bg-blue-800"]: highlightedIndex === index,
             })}
           >
             {item}

@@ -34,6 +34,8 @@ import { Controller, useForm } from "react-hook-form";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import SelectComboBox from "../SelectComboBox";
 
+const JSON_ID_FIELD = "__id__";
+
 type ImportFormValues = {
   path: string;
   autoId: boolean;
@@ -45,13 +47,13 @@ const ImportModal = () => {
   const collectionPath = useAtomValue(importCollectionPathAtom);
   const [file, setFile] = useAtom(importFileAtom);
   const [docs, setDocs] = useState<any[]>([]);
-  const { register, handleSubmit, formState, watch, control } =
+  const { register, handleSubmit, formState, watch, control, setValue } =
     useForm<ImportFormValues>({
       mode: "onChange",
       defaultValues: {
         path: collectionPath,
         autoId: true,
-        idField: "__id__",
+        idField: JSON_ID_FIELD,
         autoParseJSON: true,
       },
     });
@@ -109,15 +111,19 @@ const ImportModal = () => {
     if (file) {
       readerFilePromise(file).then((fileData) => {
         if (file.type.indexOf("csv") >= 0) {
-          parseCSVDocFile(fileData).then(setDocs);
+          parseCSVDocFile(fileData).then((rows) => {
+            setDocs(rows);
+            setValue("idField", Object.keys(rows[0] ?? {})[0] ?? "");
+          });
         } else {
           setDocs(parseJSONDocFile(fileData));
+          setValue("idField", JSON_ID_FIELD);
         }
       });
     } else {
       setDocs([]);
     }
-  }, [file]);
+  }, [file, setValue]);
 
   const handleOnCancel = () => {
     setShowImportModal(false);

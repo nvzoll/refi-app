@@ -1,8 +1,8 @@
 import { Input } from "@zendeskgarden/react-forms";
 import classNames from "classnames";
 import { useCombobox } from "downshift";
-import { ignoreInputClick } from "@/utils/combobox";
-import React, { ReactElement, useMemo, useRef, useState } from "react";
+import { showSelectionWhenClosed } from "@/utils/combobox";
+import { ReactElement, useState } from "react";
 
 interface ISelectComboBoxProps<T> {
   items: T[];
@@ -17,21 +17,10 @@ const SelectComboBox = ({
   handleSelectedItemChange,
   className,
 }: ISelectComboBoxProps<string>): ReactElement => {
-  const [inputValue, setInputText] = useState<string>(selectedItem);
-  const inputWrapperRef = useRef(null);
-  const menuRef = useRef(null);
-
-  const inputItems = useMemo(() => {
-    if (items.includes(inputValue)) {
-      return items;
-    }
-
-    return items.filter((item) =>
-      inputValue
-        ? item.toLowerCase().startsWith(inputValue.toLowerCase())
-        : true
-    );
-  }, [items, inputValue, selectedItem]);
+  const [query, setQuery] = useState("");
+  const visibleItems = items.filter((item) =>
+    item.toLowerCase().startsWith(query.toLowerCase())
+  );
 
   const {
     isOpen,
@@ -41,38 +30,34 @@ const SelectComboBox = ({
     highlightedIndex,
     getItemProps,
   } = useCombobox({
-    items: inputItems,
-    stateReducer: ignoreInputClick,
-    // selectedItem,
-    inputValue,
+    items: visibleItems,
+    selectedItem,
+    stateReducer: showSelectionWhenClosed,
     onSelectedItemChange: ({ selectedItem }) => {
-      setInputText(selectedItem || "");
+      if (selectedItem != null) {
+        handleSelectedItemChange(selectedItem);
+      }
     },
-    onInputValueChange: ({ inputValue }) => {
-      setInputText(inputValue || "");
-      if (inputValue && items.includes(inputValue)) {
+    onInputValueChange: ({ type, inputValue }) => {
+      if (type !== useCombobox.stateChangeTypes.InputChange) {
+        return;
+      }
+      setQuery(inputValue);
+      if (items.includes(inputValue)) {
         handleSelectedItemChange(inputValue);
+      }
+    },
+    onIsOpenChange: ({ isOpen }) => {
+      if (!isOpen) {
+        setQuery("");
       }
     },
   });
 
-  const handleInputBlur = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (!items.includes(e.target.value)) {
-      setInputText(selectedItem || "");
-    }
-  };
-
   return (
-    <div className={className}>
+    <div className={classNames("relative", className)}>
       <div className="relative">
-        <Input
-          {...getInputProps({
-            onBlur: handleInputBlur,
-            ref: inputWrapperRef,
-            className: "pr-4 truncate",
-          })}
-          isCompact
-        />
+        <Input {...getInputProps({ className: "pr-4 truncate" })} isCompact />
         <button
           type="button"
           {...getToggleButtonProps()}
@@ -96,20 +81,21 @@ const SelectComboBox = ({
         </button>
       </div>
       <ul
-        {...getMenuProps({ ref: menuRef, style: { minWidth: "100px" } })}
+        {...getMenuProps({ style: { minWidth: "100px" } })}
         className={classNames(
-          "absolute z-20 max-w-md w-auto overflow-y-auto bg-white border border-gray-300 shadow-md max-h-64 top-8",
+          "absolute z-20 max-w-md w-auto overflow-y-auto bg-white border border-gray-300 shadow-md max-h-64 top-8 text-sm text-gray-900 dark:bg-gray-800 dark:border-gray-600 dark:text-gray-200",
           {
-            "opacity-0 pointer-events-none": !isOpen,
+            "opacity-0 pointer-events-none":
+              !isOpen || visibleItems.length === 0,
           }
         )}
       >
-        {inputItems.map((item, index) => (
+        {visibleItems.map((item, index) => (
           <li
             key={`${item}${index}`}
             {...getItemProps({ item, index })}
             className={classNames("h-7 p-1 truncate cursor-pointer", {
-              ["bg-blue-200"]: highlightedIndex === index,
+              ["bg-blue-200 dark:bg-blue-800"]: highlightedIndex === index,
             })}
           >
             {item}

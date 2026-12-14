@@ -121,6 +121,10 @@ test("edits, sorts, filters, imports and deletes documents on the emulator", asy
     await expect(page.getByRole("cell", { name: "zebra" })).toBeVisible();
     await expect(page.getByRole("cell", { name: "after" })).not.toBeVisible();
 
+    const storageKeys = await page.evaluate(() => Object.keys(localStorage));
+    expect(storageKeys).toContain(`project-settings/${projectId}`);
+    expect(storageKeys).not.toContain("undefined");
+
     await removeFilter.click();
     await page.getByRole("button", { name: "Query", exact: true }).click();
     await expect(page.getByRole("cell", { name: "after" })).toBeVisible();

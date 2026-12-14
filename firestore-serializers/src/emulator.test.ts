@@ -24,7 +24,7 @@ beforeAll(() => {
 
 function buildData(target: DocumentReference) {
   return {
-    time: Timestamp.fromMillis(1609459200123),
+    time: new Timestamp(1609459200, 123456000),
     place: { point: new GeoPoint(-12.5, -0.25) },
     refs: [target, { inner: target }],
     plain: { path: "a/b", n: 1 },

@@ -15,4 +15,9 @@ export type SerializedFirestoreValue =
       latitude: number;
       longitude: number;
     }
-  | { __fsSerializer__: "special"; type: "Timestamp"; iso8601: string };
+  | {
+      __fsSerializer__: "special";
+      type: "Timestamp";
+      seconds: number;
+      nanoseconds: number;
+    };

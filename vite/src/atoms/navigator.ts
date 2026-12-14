@@ -5,15 +5,17 @@ import {
   getCollectionPath,
 } from "@/utils/common";
 import { produce } from "immer";
-import { atom, SetStateAction } from "jotai";
-import { atomWithDefault } from "jotai/utils";
+import { atom, Getter, SetStateAction } from "jotai";
+import { atomWithDefault, RESET } from "jotai/utils";
 import { atomFamily } from "jotai-family";
 import { isEqual } from "es-toolkit/compat";
-import { collectionAtom } from "./firestore";
+import { collectionAtom, projectIdAtom } from "./firestore";
 import {
   atomWithBucketStorage,
   familyKey,
-  PROJECT_SETTINGS_BUCKET,
+  IEntryCodec,
+  projectSettingsBucket,
+  SHARED_PROJECT_SETTINGS_BUCKET,
 } from "./persistence";
 import { resolveUpdate } from "./store";
 import { Timestamp } from "firebase/firestore";
@@ -68,39 +70,64 @@ interface IQueryEntity {
   isActive: boolean;
 }
 
-export const querierAtom = atomFamily((path: string) =>
-  atomWithBucketStorage<IQueryEntity[]>(
-    PROJECT_SETTINGS_BUCKET,
-    familyKey("fs.querier", path),
-    [],
-    {
-      serialize(input) {
-        return JSON.stringify(input, function (this: any, key, value) {
-          const raw = this[key];
-          // Timestamp.toJSON adds a "type" key; keep the stored layout.
-          return raw instanceof Timestamp
-            ? { seconds: raw.seconds, nanoseconds: raw.nanoseconds }
-            : value;
+const projectSettingAtomFamily = <T>(
+  key: string,
+  initialValue: T,
+  codec?: IEntryCodec<T>
+) => {
+  const storedAtom = atomFamily(
+    ({ bucket, path }: { bucket: string; path: string }) =>
+      atomWithBucketStorage(
+        bucket,
+        familyKey(key, path),
+        initialValue,
+        codec,
+        SHARED_PROJECT_SETTINGS_BUCKET
+      ),
+    isEqual
+  );
+  const projectAtom = (get: Getter, path: string) =>
+    storedAtom({ bucket: projectSettingsBucket(get(projectIdAtom)), path });
+
+  return atomFamily((path: string) =>
+    atom(
+      (get) => get(projectAtom(get, path)),
+      (get, set, update: T | typeof RESET | ((prev: T) => T | typeof RESET)) =>
+        set(projectAtom(get, path), update)
+    )
+  );
+};
+
+export const querierAtom = projectSettingAtomFamily<IQueryEntity[]>(
+  "fs.querier",
+  [],
+  {
+    serialize(input) {
+      return JSON.stringify(input, function (this: any, key, value) {
+        const raw = this[key];
+        // Timestamp.toJSON adds a "type" key; keep the stored layout.
+        return raw instanceof Timestamp
+          ? { seconds: raw.seconds, nanoseconds: raw.nanoseconds }
+          : value;
+      });
+    },
+    deserialize(input) {
+      const data = JSON.parse(input);
+      if (Array.isArray(data)) {
+        const dataWithType = data as IQueryEntity[];
+        return dataWithType.map((querier) => {
+          // This is not immutable :)
+          querier.operator.values = convertFirebaseType(
+            querier.operator.values
+          );
+
+          return querier;
         });
-      },
-      deserialize(input) {
-        const data = JSON.parse(input);
-        if (Array.isArray(data)) {
-          const dataWithType = data as IQueryEntity[];
-          return dataWithType.map((querier) => {
-            // This is not immutable :)
-            querier.operator.values = convertFirebaseType(
-              querier.operator.values
-            );
+      }
 
-            return querier;
-          });
-        }
-
-        return data;
-      },
-    }
-  )
+      return data;
+    },
+  }
 );
 
 export const querierOptionAtom = atomFamily(
@@ -188,12 +215,9 @@ export const allColumnsRecursiveAtom = atom<string[]>((get) => {
   return getAllColumnsRecursive(collections);
 });
 
-export const propertyListCoreAtom = atomFamily((path: string) =>
-  atomWithBucketStorage<string[] | null>(
-    PROJECT_SETTINGS_BUCKET,
-    familyKey("fs/propertyList", path),
-    null
-  )
+export const propertyListCoreAtom = projectSettingAtomFamily<string[] | null>(
+  "fs/propertyList",
+  null
 );
 
 export const propertyListAtom = atomFamily((path: string) => {

@@ -32,18 +32,23 @@ storage.set(
     "ui/emulator-project": "my-project",
   })
 );
+const sharedProjectSettings = {
+  'fs/propertyList__"/users"': ["name", "age"],
+  'fs.querier__"/users"': JSON.stringify(storedFilters),
+  'fs/propertyList__"/other"': ["title"],
+};
+storage.set("undefined", JSON.stringify(sharedProjectSettings));
 storage.set(
-  "undefined",
+  "project-settings/seeded",
   JSON.stringify({
-    'fs/propertyList__"/users"': ["name", "age"],
-    'fs.querier__"/users"': JSON.stringify(storedFilters),
-    'fs/propertyList__"/other"': ["title"],
+    'fs/propertyList__"/users"': ["id"],
+    'fs.querier__"/users"': "[]",
   })
 );
 
 const { ClientDocumentSnapshot } =
   await import("@/types/ClientDocumentSnapshot");
-const { collectionAtom, docAtom, docsLibraryAtom } =
+const { collectionAtom, docAtom, docsLibraryAtom, projectIdAtom } =
   await import("./firestore");
 const { propertyListAtom, propertyListCoreAtom, querierAtom } =
   await import("./navigator");
@@ -55,6 +60,7 @@ const bucket = (key: string) => JSON.parse(storage.get(key) ?? "{}");
 describe("persisted settings", () => {
   it("reads the stored values in their existing format", () => {
     const store = createStore();
+    store.set(projectIdAtom, "project-a");
 
     expect(store.get(defaultEditorAtom)).toBe("basic");
     expect(store.get(appThemeAtom)).toBe(false);
@@ -72,6 +78,7 @@ describe("persisted settings", () => {
 
   it("writes the same format and keeps the other entries", () => {
     const store = createStore();
+    store.set(projectIdAtom, "project-a");
 
     store.set(defaultEditorAtom, "advantage");
     store.set(appThemeAtom, true);
@@ -86,17 +93,47 @@ describe("persisted settings", () => {
       "ui/emulator-project": "my-project",
     });
 
-    const projectSettings = bucket("undefined");
+    const projectSettings = bucket("project-settings/project-a");
     expect(projectSettings['fs/propertyList__"/users"']).toEqual([
       "name",
       "age",
       "email",
     ]);
-    expect(projectSettings['fs/propertyList__"/other"']).toEqual(["title"]);
     expect(typeof projectSettings['fs.querier__"/users"']).toBe("string");
     expect(JSON.parse(projectSettings['fs.querier__"/users"'])).toEqual([
       { ...storedFilters[0], isActive: false },
     ]);
+    expect(bucket("undefined")).toEqual(sharedProjectSettings);
+  });
+
+  it("keeps each project's settings apart", () => {
+    const store = createStore();
+    store.set(projectIdAtom, "project-b");
+    store.set(propertyListAtom("/users"), (list) => [...list, "email"]);
+
+    store.set(projectIdAtom, "project-c");
+    expect(store.get(propertyListCoreAtom("/users"))).toEqual(["name", "age"]);
+
+    store.set(projectIdAtom, "project-b");
+    expect(store.get(propertyListCoreAtom("/users"))).toEqual([
+      "name",
+      "age",
+      "email",
+    ]);
+  });
+
+  it("prefers a project's own entry, even an empty one", () => {
+    const store = createStore();
+    store.set(projectIdAtom, "seeded");
+
+    expect(store.get(querierAtom("/users"))).toEqual([]);
+  });
+
+  it("uses the project's bucket for an emulator connection", () => {
+    const store = createStore();
+    store.set(projectIdAtom, "localhost:8080_connect_seeded");
+
+    expect(store.get(propertyListCoreAtom("/users"))).toEqual(["id"]);
   });
 });
 

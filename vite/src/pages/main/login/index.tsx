@@ -1,4 +1,5 @@
 import { certs, certsQueryID } from "@/atoms/cert";
+import { projectSettingsBucket } from "@/atoms/persistence";
 import { emulatorConnection, emulatorProjectId } from "@/atoms/ui";
 import { toBase64 } from "@/utils/common";
 import { Anchor, Button } from "@zendeskgarden/react-buttons";
@@ -93,6 +94,7 @@ const LoginPage: React.FC = () => {
     window
       .send("cert.removeKey", { projectId })
       .then(() => {
+        localStorage.removeItem(projectSettingsBucket(projectId));
         reloadCerts((val) => val + 1);
       })
       .catch((error: Error) => {

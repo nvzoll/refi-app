@@ -1,6 +1,6 @@
 import { prettifyPath, removeFirebaseSerializeMetaData } from "@/utils/common";
 import { FILTER_PREFIX } from "@/utils/contant";
-import { encodeSpecialValues } from "@/utils/legacySpecialValues";
+import { formatSpecialValuesForExport } from "@/utils/specialValues";
 import exportFromJSON from "export-from-json";
 import {
   serializeDocumentSnapshot,
@@ -144,7 +144,7 @@ export const actionExportCollectionJSON = async (collectionPath: string) => {
     })
     .then(({ docs }: { docs: string }) => {
       const docsAsString = removeFirebaseSerializeMetaData(
-        encodeSpecialValues(docs),
+        formatSpecialValuesForExport(docs),
         ["__path__"]
       );
       exportFromJSON({
@@ -165,7 +165,7 @@ export const actionExportCollectionCSV = async (collectionPath: string) => {
     })
     .then(({ docs }: { docs: string }) => {
       const docsAsString = removeFirebaseSerializeMetaData(
-        encodeSpecialValues(docs),
+        formatSpecialValuesForExport(docs),
         ["__path__"]
       );
       exportFromJSON({
@@ -184,7 +184,7 @@ export const actionExportViewJSON = async (): Promise<boolean> => {
   const docs = store.get(collectionWithQueryAtom(collectionPath));
 
   const docsAsString = removeFirebaseSerializeMetaData(
-    encodeSpecialValues(
+    formatSpecialValuesForExport(
       serializeQuerySnapshot({
         docs,
       })
@@ -206,7 +206,7 @@ export const actionExportViewCSV = async (): Promise<boolean> => {
   const docs = store.get(collectionWithQueryAtom(collectionPath));
 
   const docsAsString = removeFirebaseSerializeMetaData(
-    encodeSpecialValues(
+    formatSpecialValuesForExport(
       serializeQuerySnapshot({
         docs,
       })
@@ -236,7 +236,7 @@ export const actionExportDocJSON = async (
   }
 
   const docsAsString = removeFirebaseSerializeMetaData(
-    encodeSpecialValues(serializeDocumentSnapshot(doc)),
+    formatSpecialValuesForExport(serializeDocumentSnapshot(doc)),
     ["__path__"]
   );
 
@@ -259,7 +259,7 @@ export const actionExportDocCSV = async (docPath: string): Promise<boolean> => {
   }
 
   const docsAsString = removeFirebaseSerializeMetaData(
-    encodeSpecialValues(serializeDocumentSnapshot(doc)),
+    formatSpecialValuesForExport(serializeDocumentSnapshot(doc)),
     ["__path__"]
   );
 

@@ -1,6 +1,6 @@
 import { _electron as electron, expect, Page, test } from "@playwright/test";
 import { deleteApp, initializeApp } from "firebase-admin/app";
-import { getFirestore } from "firebase-admin/firestore";
+import { GeoPoint, getFirestore, Timestamp } from "firebase-admin/firestore";
 import { generateKeyPairSync } from "crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
@@ -38,7 +38,15 @@ test("edits, sorts, filters, imports and deletes documents on the emulator", asy
 
   const app = initializeApp({ projectId });
   const firestore = getFirestore(app);
-  await firestore.doc("smoke/doc1").set({ name: "before", count: 1 });
+  const seeded = {
+    at: new Timestamp(1700000000, 123456000),
+    place: new GeoPoint(-12.5, -0.25),
+    ref: firestore.doc("smoke/doc2"),
+    literal: "__GeoPoint__1###2",
+  };
+  await firestore
+    .doc("smoke/doc1")
+    .set({ name: "before", count: 1, ...seeded });
   await firestore.doc("smoke/doc2").set({ name: "zebra", count: 2 });
 
   const electronApp = await electron.launch({
@@ -77,26 +85,47 @@ test("edits, sorts, filters, imports and deletes documents on the emulator", asy
     await page.getByRole("cell", { name: "after" }).getByRole("textbox").blur();
     await page.getByRole("button", { name: "Commit" }).click();
 
-    await expect
-      .poll(async () => (await firestore.doc("smoke/doc1").get()).data())
-      .toEqual({ name: "after", count: 1 });
+    const readDoc1 = async () =>
+      (await firestore.doc("smoke/doc1").get()).data()!;
+    await expect.poll(async () => (await readDoc1()).name).toBe("after");
+    const saved = await readDoc1();
+    expect(Object.keys(saved).sort()).toEqual([
+      "at",
+      "count",
+      "literal",
+      "name",
+      "place",
+      "ref",
+    ]);
+    expect(saved.count).toBe(1);
+    expect(saved.literal).toBe(seeded.literal);
+    expect(saved.at.isEqual(seeded.at)).toBe(true);
+    expect(saved.place.isEqual(seeded.place)).toBe(true);
+    expect(saved.ref.isEqual(seeded.ref)).toBe(true);
 
     await page
       .getByRole("cell", { name: "after" })
       .getByRole("textbox")
       .click();
+    const specialTags = page.locator(".monaco-editor .fs-special-tag");
+    await expect(specialTags).toHaveText([
+      "timestamp",
+      "geopoint",
+      "reference",
+    ]);
     const jsonEditor = page.getByRole("textbox", { name: "Editor content" });
     await jsonEditor.focus();
     await page.keyboard.press("Control+Home");
-    await page.keyboard.type('"__Timestamp__"');
-    await expect(page.getByText(/^Line 1: /)).toBeVisible();
-    await expect(
-      page.locator(".monaco-editor .view-line span span", {
-        hasText: /^__Timestamp__$/,
-      })
-    ).toHaveCSS("font-weight", "700");
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("End");
+    await page.keyboard.press("ArrowLeft");
+    await page.keyboard.press("ArrowLeft");
+    await page.keyboard.type("x");
+    await expect(page.getByText(/^Line 2: /)).toBeVisible();
+    await expect(specialTags).toHaveCount(3);
     await page.keyboard.press("Control+z");
-    await expect(page.getByText(/^Line 1: /)).not.toBeVisible();
+    await expect(page.getByText(/^Line 2: /)).not.toBeVisible();
+    await expect(specialTags).toHaveCount(3);
 
     const nameHeader = page
       .getByRole("table")

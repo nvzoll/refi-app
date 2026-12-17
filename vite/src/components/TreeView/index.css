@@ -8,6 +8,8 @@
   /* border-color: cyan; */
 }
 .rc-tree .rc-tree-treenode {
+  display: flex;
+  align-items: center;
   margin: 0;
   padding: 0;
   line-height: 24px;
@@ -53,7 +55,7 @@
 }
 .rc-tree .rc-tree-treenode .rc-tree-node-content-wrapper {
   position: relative;
-  display: inline-block;
+  flex: 1;
   height: 24px;
   margin: 0;
   padding: 0;
@@ -209,5 +211,6 @@
 .rc-tree-list-holder-inner {
   position: relative !important;
   display: inline-flex !important;
+  vertical-align: top;
   min-width: 100%;
 }

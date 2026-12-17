@@ -80,10 +80,17 @@ test("edits, sorts, filters, imports and deletes documents on the emulator", asy
     await page.locator("input[type=file]").setInputFiles(keyPath);
     const row = page.getByText(projectId, { exact: true }).locator("..");
     await row.getByRole("button", { name: "Connect" }).click();
-    await page
-      .getByRole("treeitem", { name: "smoke" })
-      .getByText("smoke")
-      .click();
+    const collectionRow = page.getByRole("treeitem", { name: "smoke" });
+    const collectionRowBox = (await collectionRow.boundingBox())!;
+    await collectionRow.click({
+      position: {
+        x: collectionRowBox.width - 10,
+        y: collectionRowBox.height / 2,
+      },
+    });
+    await expect(
+      page.getByRole("treeitem", { name: "doc1", exact: true })
+    ).toBeVisible();
     await page
       .getByRole("cell", { name: "before" })
       .getByRole("textbox")

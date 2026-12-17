@@ -1,6 +1,6 @@
 import { prettifyPath, removeFirebaseSerializeMetaData } from "@/utils/common";
 import { FILTER_PREFIX } from "@/utils/contant";
-import { encodeSpecialValues } from "@/utils/legacySpecialValues";
+import { formatSpecialValuesForExport } from "@/utils/specialValues";
 import exportFromJSON from "export-from-json";
 import {
   serializeDocumentSnapshot,
@@ -137,24 +137,41 @@ export const actionAddSorter = (
   ]);
 };
 
+const saveExport = (
+  serializedDocs: string,
+  fileName: string,
+  exportType: "json" | "csv"
+): boolean => {
+  try {
+    const data = JSON.parse(
+      removeFirebaseSerializeMetaData(
+        formatSpecialValuesForExport(serializedDocs),
+        ["__path__"]
+      )
+    );
+    exportFromJSON({
+      data: exportType === "csv" && !Array.isArray(data) ? [data] : data,
+      fileName,
+      exportType,
+    });
+    return true;
+  } catch (error) {
+    notifyErrorPromise(error as Error);
+    return false;
+  }
+};
+
+const toExportFileName = (collectionPath: string) =>
+  collectionPath.replaceAll("/", "_");
+
 export const actionExportCollectionJSON = async (collectionPath: string) => {
   return window
     .send("fs.exportCollection", {
       path: collectionPath,
     })
-    .then(({ docs }: { docs: string }) => {
-      const docsAsString = removeFirebaseSerializeMetaData(
-        encodeSpecialValues(docs),
-        ["__path__"]
-      );
-      exportFromJSON({
-        data: JSON.parse(docsAsString),
-        fileName: collectionPath.replaceAll("/", "_"),
-        exportType: "json",
-      });
-
-      return true;
-    })
+    .then(({ docs }: { docs: string }) =>
+      saveExport(docs, toExportFileName(collectionPath), "json")
+    )
     .catch(notifyErrorPromise);
 };
 
@@ -163,19 +180,9 @@ export const actionExportCollectionCSV = async (collectionPath: string) => {
     .send("fs.exportCollection", {
       path: collectionPath,
     })
-    .then(({ docs }: { docs: string }) => {
-      const docsAsString = removeFirebaseSerializeMetaData(
-        encodeSpecialValues(docs),
-        ["__path__"]
-      );
-      exportFromJSON({
-        data: JSON.parse(docsAsString),
-        fileName: collectionPath.replaceAll("/", "_"),
-        exportType: "csv",
-      });
-
-      return true;
-    })
+    .then(({ docs }: { docs: string }) =>
+      saveExport(docs, toExportFileName(collectionPath), "csv")
+    )
     .catch(notifyErrorPromise);
 };
 
@@ -183,44 +190,22 @@ export const actionExportViewJSON = async (): Promise<boolean> => {
   const collectionPath = store.get(navigatorCollectionPathAtom);
   const docs = store.get(collectionWithQueryAtom(collectionPath));
 
-  const docsAsString = removeFirebaseSerializeMetaData(
-    encodeSpecialValues(
-      serializeQuerySnapshot({
-        docs,
-      })
-    ),
-    ["__path__"]
+  return saveExport(
+    serializeQuerySnapshot({ docs }),
+    toExportFileName(collectionPath),
+    "json"
   );
-
-  exportFromJSON({
-    data: docsAsString,
-    fileName: collectionPath.replaceAll("/", "_"),
-    exportType: "json",
-  });
-
-  return true;
 };
 
 export const actionExportViewCSV = async (): Promise<boolean> => {
   const collectionPath = store.get(navigatorCollectionPathAtom);
   const docs = store.get(collectionWithQueryAtom(collectionPath));
 
-  const docsAsString = removeFirebaseSerializeMetaData(
-    encodeSpecialValues(
-      serializeQuerySnapshot({
-        docs,
-      })
-    ),
-    ["__path__"]
+  return saveExport(
+    serializeQuerySnapshot({ docs }),
+    toExportFileName(collectionPath),
+    "csv"
   );
-
-  exportFromJSON({
-    data: docsAsString,
-    fileName: collectionPath.replaceAll("/", "_"),
-    exportType: "csv",
-  });
-
-  return true;
 };
 
 export const actionExportDocJSON = async (
@@ -235,18 +220,7 @@ export const actionExportDocJSON = async (
     return false;
   }
 
-  const docsAsString = removeFirebaseSerializeMetaData(
-    encodeSpecialValues(serializeDocumentSnapshot(doc)),
-    ["__path__"]
-  );
-
-  exportFromJSON({
-    data: docsAsString,
-    fileName: doc.id,
-    exportType: "json",
-  });
-
-  return true;
+  return saveExport(serializeDocumentSnapshot(doc), doc.id, "json");
 };
 
 export const actionExportDocCSV = async (docPath: string): Promise<boolean> => {
@@ -258,18 +232,7 @@ export const actionExportDocCSV = async (docPath: string): Promise<boolean> => {
     return false;
   }
 
-  const docsAsString = removeFirebaseSerializeMetaData(
-    encodeSpecialValues(serializeDocumentSnapshot(doc)),
-    ["__path__"]
-  );
-
-  exportFromJSON({
-    data: [JSON.parse(docsAsString)],
-    fileName: doc.id,
-    exportType: "csv",
-  });
-
-  return true;
+  return saveExport(serializeDocumentSnapshot(doc), doc.id, "csv");
 };
 
 export const actionAddFilter = (

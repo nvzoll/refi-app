@@ -1,8 +1,14 @@
-import { _electron as electron, expect, Page, test } from "@playwright/test";
+import {
+  _electron as electron,
+  expect,
+  Locator,
+  Page,
+  test,
+} from "@playwright/test";
 import { deleteApp, initializeApp } from "firebase-admin/app";
-import { getFirestore } from "firebase-admin/firestore";
+import { GeoPoint, getFirestore, Timestamp } from "firebase-admin/firestore";
 import { generateKeyPairSync } from "crypto";
-import { mkdtempSync, rmSync, writeFileSync } from "fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join, resolve } from "path";
 
@@ -38,7 +44,15 @@ test("edits, sorts, filters, imports and deletes documents on the emulator", asy
 
   const app = initializeApp({ projectId });
   const firestore = getFirestore(app);
-  await firestore.doc("smoke/doc1").set({ name: "before", count: 1 });
+  const seeded = {
+    at: new Timestamp(1700000000, 123456000),
+    place: new GeoPoint(-12.5, -0.25),
+    ref: firestore.doc("smoke/doc2"),
+    literal: "__GeoPoint__1###2",
+  };
+  await firestore
+    .doc("smoke/doc1")
+    .set({ name: "before", count: 1, ...seeded });
   await firestore.doc("smoke/doc2").set({ name: "zebra", count: 2 });
 
   const electronApp = await electron.launch({
@@ -77,26 +91,105 @@ test("edits, sorts, filters, imports and deletes documents on the emulator", asy
     await page.getByRole("cell", { name: "after" }).getByRole("textbox").blur();
     await page.getByRole("button", { name: "Commit" }).click();
 
-    await expect
-      .poll(async () => (await firestore.doc("smoke/doc1").get()).data())
-      .toEqual({ name: "after", count: 1 });
+    const readDoc1 = async () =>
+      (await firestore.doc("smoke/doc1").get()).data()!;
+    await expect.poll(async () => (await readDoc1()).name).toBe("after");
+    const saved = await readDoc1();
+    expect(Object.keys(saved).sort()).toEqual([
+      "at",
+      "count",
+      "literal",
+      "name",
+      "place",
+      "ref",
+    ]);
+    expect(saved.count).toBe(1);
+    expect(saved.literal).toBe(seeded.literal);
+    expect(saved.at.isEqual(seeded.at)).toBe(true);
+    expect(saved.place.isEqual(seeded.place)).toBe(true);
+    expect(saved.ref.isEqual(seeded.ref)).toBe(true);
 
     await page
       .getByRole("cell", { name: "after" })
       .getByRole("textbox")
       .click();
+    const specialTags = page.locator(".monaco-editor .fs-special-tag");
+    await expect(specialTags).toHaveText([
+      "timestamp",
+      "geopoint",
+      "reference",
+    ]);
     const jsonEditor = page.getByRole("textbox", { name: "Editor content" });
     await jsonEditor.focus();
     await page.keyboard.press("Control+Home");
-    await page.keyboard.type('"__Timestamp__"');
-    await expect(page.getByText(/^Line 1: /)).toBeVisible();
-    await expect(
-      page.locator(".monaco-editor .view-line span span", {
-        hasText: /^__Timestamp__$/,
-      })
-    ).toHaveCSS("font-weight", "700");
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("End");
+    await page.keyboard.press("End");
+    await page.keyboard.press("ArrowLeft");
+    await page.keyboard.press("ArrowLeft");
+    await page.keyboard.type("x");
+    await expect(page.getByText(/^Line 2: /)).toBeVisible();
+    await expect(specialTags).toHaveCount(3);
     await page.keyboard.press("Control+z");
-    await expect(page.getByText(/^Line 1: /)).not.toBeVisible();
+    await expect(page.getByText(/^Line 2: /)).not.toBeVisible();
+    await expect(specialTags).toHaveCount(3);
+
+    const exportFromMenu = async (target: Locator, label: string) => {
+      const exportPath = join(tempDir, `${label}.txt`);
+      const saved = electronApp.evaluate(
+        ({ Menu, session }, { label, exportPath }) =>
+          new Promise<string>((resolve) => {
+            Menu.prototype.popup = function () {
+              this.items.find((item) => item.label === label)?.click();
+            };
+            session.defaultSession.once("will-download", (_event, item) => {
+              item.setSavePath(exportPath);
+              item.once("done", () => resolve(item.getFilename()));
+            });
+          }),
+        { label, exportPath }
+      );
+      await target.click({ button: "right" });
+      const fileName = await saved;
+      return { fileName, content: readFileSync(exportPath, "utf8") };
+    };
+    const exportedDoc = {
+      __id__: "doc1",
+      name: "after",
+      count: 1,
+      at: "2023-11-14T22:13:20.123456Z",
+      place: "-12.5, -0.25",
+      ref: "smoke/doc2",
+      literal: seeded.literal,
+    };
+    const exportedTable = [
+      exportedDoc,
+      { __id__: "doc2", name: "zebra", count: 2 },
+    ];
+    const docCell = page.getByRole("cell", { name: "after" });
+    const docJson = await exportFromMenu(docCell, "Export document as JSON");
+    expect(docJson.fileName).toBe("doc1.json");
+    expect(JSON.parse(docJson.content)).toEqual(exportedDoc);
+    const tableJson = await exportFromMenu(
+      docCell,
+      "Export current table as JSON"
+    );
+    expect(tableJson.fileName).toBe("_smoke.json");
+    expect(JSON.parse(tableJson.content)).toEqual(exportedTable);
+    const tableCsv = await exportFromMenu(
+      docCell,
+      "Export current table as CSV"
+    );
+    expect(tableCsv.fileName).toBe("_smoke.csv");
+    expect(tableCsv.content).toContain('"2023-11-14T22:13:20.123456Z"');
+    const docCsv = await exportFromMenu(docCell, "Export document as CSV");
+    expect(docCsv.fileName).toBe("doc1.csv");
+    expect(docCsv.content).toContain('"-12.5, -0.25"');
+    const collectionJson = await exportFromMenu(
+      page.getByRole("treeitem", { name: "smoke" }).getByText("smoke"),
+      "Export as JSON"
+    );
+    expect(JSON.parse(collectionJson.content)).toEqual(exportedTable);
 
     const nameHeader = page
       .getByRole("table")
@@ -129,6 +222,28 @@ test("edits, sorts, filters, imports and deletes documents on the emulator", asy
     await page.getByRole("button", { name: "Query", exact: true }).click();
     await expect(page.getByRole("cell", { name: "after" })).toBeVisible();
     await expect(page.getByRole("cell", { name: "zebra" })).toBeVisible();
+
+    await page
+      .getByRole("cell", { name: "after" })
+      .getByRole("textbox")
+      .click();
+    await jsonEditor.focus();
+    const editorLines = page.locator(".monaco-editor .view-lines");
+    await page.keyboard.press("Control+Home");
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("End");
+    await page.keyboard.press("End");
+    await page.keyboard.press("ArrowLeft");
+    await page.keyboard.press("ArrowLeft");
+    await page.keyboard.press("ArrowLeft");
+    await page.keyboard.type("7");
+    await expect(editorLines).toContainText("1234567Z");
+    await jsonEditor.blur();
+    await jsonEditor.focus();
+    await expect(editorLines).toContainText("1234567Z");
+    await page.keyboard.press("Control+z");
+    await expect(editorLines).toContainText("123456Z");
+    await jsonEditor.blur();
 
     const autoImportPath = join(tempDir, "import-auto.json");
     writeFileSync(

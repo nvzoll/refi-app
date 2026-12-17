@@ -33,13 +33,18 @@ function objectifyDocumentProperty(
         );
       }
       return new geoPoint(item.latitude, item.longitude);
-    case "Timestamp": {
-      const date = new Date(item.iso8601);
-      if (typeof item.iso8601 !== "string" || isNaN(date.getTime())) {
-        throw new Error('Timestamp "iso8601" must be a valid date string');
+    case "Timestamp":
+      if (
+        !Number.isInteger(item.seconds) ||
+        !Number.isInteger(item.nanoseconds) ||
+        item.nanoseconds < 0 ||
+        item.nanoseconds >= 1_000_000_000
+      ) {
+        throw new Error(
+          'Timestamp "seconds" and "nanoseconds" must be integers, with "nanoseconds" from 0 to 999999999'
+        );
       }
-      return timestamp.fromDate(date);
-    }
+      return new timestamp(item.seconds, item.nanoseconds);
     default:
       throw new Error("Unknown special value type: " + String(item.type));
   }

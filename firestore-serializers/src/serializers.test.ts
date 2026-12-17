@@ -38,7 +38,7 @@ describe("special values", () => {
       {
         ref: new DocRef("users/u1"),
         point: new GeoPoint(-12.5, -0.25),
-        time: new Timestamp(1609459200, 0),
+        time: new Timestamp(1609459200, 123456789),
       },
     ],
   };
@@ -61,7 +61,8 @@ describe("special values", () => {
           time: {
             ...special,
             type: "Timestamp",
-            iso8601: "2021-01-01T00:00:00.000Z",
+            seconds: 1609459200,
+            nanoseconds: 123456789,
           },
         },
       ],
@@ -76,9 +77,7 @@ describe("special values", () => {
     expect(result.list[0].point).toBeInstanceOf(GeoPoint);
     expect(result.list[0].point.isEqual(original.list[0].point)).toBe(true);
     expect(result.list[0].time).toBeInstanceOf(Timestamp);
-    expect(result.list[0].time.toMillis()).toBe(
-      original.list[0].time.toMillis()
-    );
+    expect(result.list[0].time.isEqual(original.list[0].time)).toBe(true);
   });
 
   it("builds references through the firestore callback", () => {
@@ -133,8 +132,30 @@ describe("malformed special values", () => {
       "a non-finite longitude",
       { ...special, type: "GeoPoint", latitude: 1, longitude: null },
     ],
-    ["an unparsable iso8601", { ...special, type: "Timestamp", iso8601: "x" }],
-    ["a non-string iso8601", { ...special, type: "Timestamp", iso8601: 0 }],
+    [
+      "the old iso8601 timestamp",
+      { ...special, type: "Timestamp", iso8601: "2021-01-01T00:00:00.000Z" },
+    ],
+    [
+      "string seconds",
+      { ...special, type: "Timestamp", seconds: "1", nanoseconds: 0 },
+    ],
+    [
+      "fractional seconds",
+      { ...special, type: "Timestamp", seconds: 1.5, nanoseconds: 0 },
+    ],
+    [
+      "fractional nanoseconds",
+      { ...special, type: "Timestamp", seconds: 1, nanoseconds: 0.5 },
+    ],
+    [
+      "negative nanoseconds",
+      { ...special, type: "Timestamp", seconds: 1, nanoseconds: -1 },
+    ],
+    [
+      "a full second of nanoseconds",
+      { ...special, type: "Timestamp", seconds: 1, nanoseconds: 1e9 },
+    ],
   ])("throws for %s", (_, value) => {
     expect(() => deserializeData({ field: value })).toThrow();
   });

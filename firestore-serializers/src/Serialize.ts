@@ -33,7 +33,8 @@ function stringifyDocumentProperty(item: any): any {
     const value: SerializedFirestoreValue = {
       __fsSerializer__: "special",
       type: "Timestamp",
-      iso8601: item.toDate().toISOString(),
+      seconds: item.seconds,
+      nanoseconds: item.nanoseconds,
     };
     modifiedItem = value;
   }

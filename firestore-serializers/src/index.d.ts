@@ -6,7 +6,7 @@ import type {
 
 type DocumentData = { [field: string]: any };
 type GeoPointClass = new (latitude: number, longitude: number) => unknown;
-type TimestampClass = { fromDate(date: Date): unknown };
+type TimestampClass = new (seconds: number, nanoseconds: number) => unknown;
 declare class IDocRef {
   public path: string;
   public constructor(path: string);

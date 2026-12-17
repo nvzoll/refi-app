@@ -2,3 +2,21 @@
   max-width: 400px !important;
   left: 10px !important;
 }
+
+.monaco-editor .fs-special-tag {
+  border-radius: 3px;
+  padding: 0 4px;
+  margin-right: 4px;
+  font-size: 0.85em;
+  font-weight: 600;
+}
+
+.monaco-editor.vs .fs-special-tag {
+  background-color: #e0e7ff;
+  color: #3730a3;
+}
+
+.monaco-editor.vs-dark .fs-special-tag {
+  background-color: #3730a3;
+  color: #e0e7ff;
+}

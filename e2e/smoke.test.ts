@@ -1,8 +1,14 @@
-import { _electron as electron, expect, Page, test } from "@playwright/test";
+import {
+  _electron as electron,
+  expect,
+  Locator,
+  Page,
+  test,
+} from "@playwright/test";
 import { deleteApp, initializeApp } from "firebase-admin/app";
 import { GeoPoint, getFirestore, Timestamp } from "firebase-admin/firestore";
 import { generateKeyPairSync } from "crypto";
-import { mkdtempSync, rmSync, writeFileSync } from "fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join, resolve } from "path";
 
@@ -126,6 +132,63 @@ test("edits, sorts, filters, imports and deletes documents on the emulator", asy
     await page.keyboard.press("Control+z");
     await expect(page.getByText(/^Line 2: /)).not.toBeVisible();
     await expect(specialTags).toHaveCount(3);
+
+    const exportFromMenu = async (target: Locator, label: string) => {
+      const exportPath = join(tempDir, `${label}.txt`);
+      const saved = electronApp.evaluate(
+        ({ Menu, session }, { label, exportPath }) =>
+          new Promise<string>((resolve) => {
+            Menu.prototype.popup = function () {
+              this.items.find((item) => item.label === label)?.click();
+            };
+            session.defaultSession.once("will-download", (_event, item) => {
+              item.setSavePath(exportPath);
+              item.once("done", () => resolve(item.getFilename()));
+            });
+          }),
+        { label, exportPath }
+      );
+      await target.click({ button: "right" });
+      const fileName = await saved;
+      return { fileName, content: readFileSync(exportPath, "utf8") };
+    };
+    const exportedDoc = {
+      __id__: "doc1",
+      name: "after",
+      count: 1,
+      at: "2023-11-14T22:13:20.123456Z",
+      place: "-12.5, -0.25",
+      ref: "smoke/doc2",
+      literal: seeded.literal,
+    };
+    const exportedTable = [
+      exportedDoc,
+      { __id__: "doc2", name: "zebra", count: 2 },
+    ];
+    const docCell = page.getByRole("cell", { name: "after" });
+    const docJson = await exportFromMenu(docCell, "Export document as JSON");
+    expect(docJson.fileName).toBe("doc1.json");
+    expect(JSON.parse(docJson.content)).toEqual(exportedDoc);
+    const tableJson = await exportFromMenu(
+      docCell,
+      "Export current table as JSON"
+    );
+    expect(tableJson.fileName).toBe("_smoke.json");
+    expect(JSON.parse(tableJson.content)).toEqual(exportedTable);
+    const tableCsv = await exportFromMenu(
+      docCell,
+      "Export current table as CSV"
+    );
+    expect(tableCsv.fileName).toBe("_smoke.csv");
+    expect(tableCsv.content).toContain('"2023-11-14T22:13:20.123456Z"');
+    const docCsv = await exportFromMenu(docCell, "Export document as CSV");
+    expect(docCsv.fileName).toBe("doc1.csv");
+    expect(docCsv.content).toContain('"-12.5, -0.25"');
+    const collectionJson = await exportFromMenu(
+      page.getByRole("treeitem", { name: "smoke" }).getByText("smoke"),
+      "Export as JSON"
+    );
+    expect(JSON.parse(collectionJson.content)).toEqual(exportedTable);
 
     const nameHeader = page
       .getByRole("table")

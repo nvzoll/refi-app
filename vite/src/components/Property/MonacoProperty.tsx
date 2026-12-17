@@ -15,10 +15,10 @@ import {
 } from "@/utils/jsonValueRanges";
 import Editor, { OnMount, OnValidate } from "@monaco-editor/react";
 import { diff } from "deep-diff";
-import { debounce } from "es-toolkit/compat";
+import { debounce, DebouncedFunc } from "es-toolkit/compat";
 import { useAtomValue } from "jotai";
 import * as monaco from "monaco-editor/editor";
-import React, { useEffect, useMemo, useRef } from "react";
+import React, { useEffect, useRef } from "react";
 import "./monaco.css";
 
 interface IMonacoPropertyProps {
@@ -106,64 +106,61 @@ const MonacoProperty = ({ doc }: IMonacoPropertyProps) => {
   );
   const undoSnapshotsRef = useRef(new Map<number, ITagTrackerState>());
   const disposablesRef = useRef<monaco.IDisposable[]>([]);
+  const commitChangeRef = useRef<DebouncedFunc<() => void> | null>(null);
 
-  const commitChange = useMemo(
-    () =>
-      debounce(() => {
-        const model = editorRef.current?.getModel();
-        if (!model || model.isDisposed()) {
-          return;
-        }
-        const currentDoc = docRef.current;
-        const path = currentDoc.ref.path;
-        const result = parseEditorDocument(
-          model.getValue(),
-          trackerStateRef.current.tags
-        );
+  const commitEdits = () => {
+    const model = editorRef.current?.getModel();
+    if (!model || model.isDisposed()) {
+      return;
+    }
+    const currentDoc = docRef.current;
+    const path = currentDoc.ref.path;
+    const result = parseEditorDocument(
+      model.getValue(),
+      trackerStateRef.current.tags
+    );
 
-        if (!result.ok && result.syntaxError) {
-          monaco.editor.setModelMarkers(model, SPECIAL_MARKER_OWNER, []);
-          store.set(
-            monacoDataErrorAtom(path),
-            (current) => current || "Can not parse data from JSON"
-          );
-          return;
-        }
+    if (!result.ok && result.syntaxError) {
+      monaco.editor.setModelMarkers(model, SPECIAL_MARKER_OWNER, []);
+      store.set(
+        monacoDataErrorAtom(path),
+        (current) => current || "Can not parse data from JSON"
+      );
+      return;
+    }
 
-        if (!result.ok) {
-          const markers = result.errors.map(({ start, end, message }) => {
-            const { startLineNumber, startColumn, endLineNumber, endColumn } =
-              toModelRange(model, start, end);
-            return {
-              startLineNumber,
-              startColumn,
-              endLineNumber,
-              endColumn,
-              severity: monaco.MarkerSeverity.Error,
-              message,
-            };
-          });
-          monaco.editor.setModelMarkers(model, SPECIAL_MARKER_OWNER, markers);
-          setDocError(path, describeModelMarkers(model));
-          return;
-        }
+    if (!result.ok) {
+      const markers = result.errors.map(({ start, end, message }) => {
+        const { startLineNumber, startColumn, endLineNumber, endColumn } =
+          toModelRange(model, start, end);
+        return {
+          startLineNumber,
+          startColumn,
+          endLineNumber,
+          endColumn,
+          severity: monaco.MarkerSeverity.Error,
+          message,
+        };
+      });
+      monaco.editor.setModelMarkers(model, SPECIAL_MARKER_OWNER, markers);
+      setDocError(path, describeModelMarkers(model));
+      return;
+    }
 
-        monaco.editor.setModelMarkers(model, SPECIAL_MARKER_OWNER, []);
-        setDocError(path, describeModelMarkers(model));
-        const changes = diff(currentDoc.data(), result.data) || [];
-        if (changes.length > 0) {
-          const newDoc = currentDoc.clone(result.data);
-          newDoc.addChange(
-            changes
-              .map((change) => change.path?.join("."))
-              .filter((field): field is string => Boolean(field))
-          );
-          docRef.current = newDoc;
-          actionUpdateDoc(newDoc);
-        }
-      }, COMMIT_DELAY_MS),
-    []
-  );
+    monaco.editor.setModelMarkers(model, SPECIAL_MARKER_OWNER, []);
+    setDocError(path, describeModelMarkers(model));
+    const changes = diff(currentDoc.data(), result.data) || [];
+    if (changes.length > 0) {
+      const newDoc = currentDoc.clone(result.data);
+      newDoc.addChange(
+        changes
+          .map((change) => change.path?.join("."))
+          .filter((field): field is string => Boolean(field))
+      );
+      docRef.current = newDoc;
+      actionUpdateDoc(newDoc);
+    }
+  };
 
   const showTags = (model: monaco.editor.ITextModel) => {
     if (decorationsRef.current) {
@@ -223,6 +220,8 @@ const MonacoProperty = ({ doc }: IMonacoPropertyProps) => {
     }
     editorRef.current = editor;
     decorationsRef.current = editor.createDecorationsCollection();
+    const commitChange = debounce(commitEdits, COMMIT_DELAY_MS);
+    commitChangeRef.current = commitChange;
     loadDocIntoEditor(editor, docRef.current);
 
     disposablesRef.current = [
@@ -286,22 +285,22 @@ const MonacoProperty = ({ doc }: IMonacoPropertyProps) => {
       return;
     }
     if (doc.ref.path !== loadedDocPathRef.current) {
-      commitChange.flush();
+      commitChangeRef.current?.flush();
       loadDocIntoEditor(editor, doc);
-    } else if (!editor.hasTextFocus()) {
-      commitChange.cancel();
+    } else if (doc !== docRef.current && !editor.hasTextFocus()) {
+      commitChangeRef.current?.cancel();
       loadDocIntoEditor(editor, doc);
     } else {
       docRef.current = doc;
     }
-  }, [doc, commitChange]);
+  }, [doc]);
 
   useEffect(
     () => () => {
-      commitChange.flush();
+      commitChangeRef.current?.flush();
       disposablesRef.current.forEach((disposable) => disposable.dispose());
     },
-    [commitChange]
+    []
   );
 
   const handleEditorValidation: OnValidate = (markers) => {

@@ -475,4 +475,41 @@ describe("tag tracking across edits", () => {
 
     expectTimestamp(editor.data().when, NEW_TIME);
   });
+
+  it("replaces the type when a snippet is accepted over a tagged value", () => {
+    const editor = openEditor(baseDoc());
+    const start = editor.text.indexOf(AT_TEXT);
+    editor.edit(change(editor.text, AT_TEXT, '"0, 0"'));
+    editor.addTag({ start, end: start + 6, type: "geopoint" });
+
+    const data = editor.data();
+    expect(data.at).toBeInstanceOf(GeoPoint);
+    expect(data.list[0]).toBeInstanceOf(DocRef);
+    expect(data.nested["a.b"].place).toBeInstanceOf(GeoPoint);
+  });
+
+  it("replaces the type of a deleted value when a snippet is accepted in its place", () => {
+    const editor = openEditor(baseDoc());
+    const start = editor.text.indexOf(AT_TEXT);
+    editor.edit(change(editor.text, AT_TEXT, ""));
+    editor.edit(insertAt(start, '"0, 0"'));
+    editor.addTag({ start, end: start + 6, type: "geopoint" });
+
+    expect(editor.data().at).toBeInstanceOf(GeoPoint);
+  });
+
+  it("leaves one tag on a value replaced by a snippet while the JSON is invalid elsewhere", () => {
+    const editor = openEditor(doc({ at, count: 1 }));
+    editor.edit(change(editor.text, '"count": 1', '"count": '));
+    const start = editor.text.indexOf(AT_TEXT);
+    editor.edit(change(editor.text, AT_TEXT, '"0, 0"'));
+    const tag = { start, end: start + 6, type: "geopoint" as const };
+    editor.addTag(tag);
+
+    expect(editor.tags).toEqual([tag]);
+
+    editor.edit(change(editor.text, '"count": ', '"count": 1'));
+
+    expect(editor.data().at).toBeInstanceOf(GeoPoint);
+  });
 });

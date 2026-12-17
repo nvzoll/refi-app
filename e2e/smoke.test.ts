@@ -159,6 +159,27 @@ test("edits, sorts, filters, imports and deletes documents on the emulator", asy
     await expect(page.getByRole("cell", { name: "after" })).toBeVisible();
     await expect(page.getByRole("cell", { name: "zebra" })).toBeVisible();
 
+    await page
+      .getByRole("cell", { name: "after" })
+      .getByRole("textbox")
+      .click();
+    await jsonEditor.focus();
+    const editorLines = page.locator(".monaco-editor .view-lines");
+    await page.keyboard.press("Control+Home");
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("End");
+    await page.keyboard.press("ArrowLeft");
+    await page.keyboard.press("ArrowLeft");
+    await page.keyboard.press("ArrowLeft");
+    await page.keyboard.type("7");
+    await expect(editorLines).toContainText("20.1234567Z");
+    await jsonEditor.blur();
+    await jsonEditor.focus();
+    await expect(editorLines).toContainText("20.1234567Z");
+    await page.keyboard.press("Control+z");
+    await expect(editorLines).toContainText("20.123456Z");
+    await jsonEditor.blur();
+
     const autoImportPath = join(tempDir, "import-auto.json");
     writeFileSync(
       autoImportPath,

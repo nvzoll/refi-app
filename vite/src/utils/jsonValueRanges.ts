@@ -495,12 +495,25 @@ export const applyContentChangesToTags = (
   return refreshTrackerState(prevState, newText, tags, hadOuterDrop);
 };
 
+const isReplacedBy = (
+  existing: ISpecialFieldRange,
+  tag: ISpecialFieldRange
+): boolean =>
+  existing.start === existing.end
+    ? existing.start >= tag.start && existing.start <= tag.end
+    : existing.start < tag.end && tag.start < existing.end;
+
 export const addSpecialTag = (
   prevState: ITagTrackerState,
   newText: string,
   tag: ISpecialFieldRange
 ): ITagTrackerState =>
-  refreshTrackerState(prevState, newText, [...prevState.tags, tag], false);
+  refreshTrackerState(
+    prevState,
+    newText,
+    [tag, ...prevState.tags.filter((existing) => !isReplacedBy(existing, tag))],
+    false
+  );
 
 const isJsonObject = (
   value: JsonValue

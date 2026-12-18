@@ -271,7 +271,6 @@ export default class FireStoreService {
         this.ctx.ipc.send("error", { error: error.message, queryVersion });
       }
     );
-    // TODO: Handle error
 
     const listenerData = {
       id: uuidv4(),

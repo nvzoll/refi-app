@@ -1,4 +1,8 @@
-import { collectionWithQueryAtom, queryStatusAtom } from "@/atoms/firestore";
+import {
+  collectionWithQueryAtom,
+  displayQueryVersionAtom,
+  queryStatusAtom,
+} from "@/atoms/firestore";
 import {
   actionDeleteDoc,
   actionDuplicateDoc,
@@ -60,6 +64,7 @@ const LOADING_INDICATOR_DELAY_MS = 150;
 function TableWrapper({
   columns,
   data,
+  queryVersion,
   showLoading,
   hasResult,
   error,
@@ -68,6 +73,7 @@ function TableWrapper({
 }: {
   columns: any[];
   data: ClientDocumentSnapshot[];
+  queryVersion: number | null;
   showLoading: boolean;
   hasResult: boolean;
   error: string | null;
@@ -122,6 +128,10 @@ function TableWrapper({
   useEffect(() => {
     onSortColumn(tableState.sortBy);
   }, [tableState.sortBy]);
+
+  useEffect(() => {
+    (scrollerRef.current as any)?.scrollToTop();
+  }, [queryVersion]);
 
   useEffect(() => {
     return store.sub(navigatorPathAtom, () => {
@@ -255,6 +265,8 @@ function TableWrapper({
     []
   );
 
+  const isReloading = showLoading && hasResult;
+
   return (
     <AutoSizer
       box="border-box"
@@ -319,7 +331,7 @@ function TableWrapper({
               })}
             </thead>
             <tbody {...getTableBodyProps()} className="relative block h-full">
-              {showLoading && hasResult && (
+              {isReloading && (
                 <div className="absolute top-0 left-0 right-0 z-10 h-0.5 overflow-hidden bg-blue-100 pointer-events-none dark:bg-blue-900">
                   <div className="w-1/3 h-full bg-blue-500 loading-bar-indicator" />
                 </div>
@@ -328,7 +340,7 @@ function TableWrapper({
                 style={{
                   height: height - 36,
                   width,
-                  opacity: showLoading && hasResult ? 0.6 : 1,
+                  opacity: isReloading ? 0.6 : 1,
                   transition: "opacity 150ms",
                 }}
                 autoHide
@@ -501,26 +513,32 @@ function DataTable() {
   const collectionPath = useAtomValue(navigatorCollectionPathAtom);
   const setPath = useSetAtom(navigatorPathAtom);
   const data = useAtomValue(collectionWithQueryAtom(collectionPath));
-  const queryStatus = useAtomValue(queryStatusAtom(collectionPath));
-  const { isLoading, hasResult, error } = queryStatus;
+  const displayQueryVersion = useAtomValue(
+    displayQueryVersionAtom(collectionPath)
+  );
+  const { isLoading, hasResult, error } = useAtomValue(
+    queryStatusAtom(collectionPath)
+  );
   const properties = useAtomValue(propertyListAtom(collectionPath));
-  const [delayedLoading, setDelayedLoading] = useState<
-    typeof queryStatus | null
-  >(null);
+  const [showLoading, setShowLoading] = useState(false);
+
+  if (!isLoading && showLoading) {
+    setShowLoading(false);
+  }
 
   useEffect(() => {
     if (!isLoading) {
       return;
     }
     const timer = setTimeout(() => {
-      setDelayedLoading(queryStatus);
+      setShowLoading(true);
     }, LOADING_INDICATOR_DELAY_MS);
     return () => {
       clearTimeout(timer);
     };
-  }, [isLoading, queryStatus]);
+  }, [isLoading]);
 
-  const showDelayedLoading = isLoading && delayedLoading === queryStatus;
+  const showDelayedLoading = isLoading && showLoading;
 
   useAsync(async () => {
     // Auto set property if it haven't set
@@ -770,6 +788,7 @@ function DataTable() {
         <TableWrapper
           columns={columnViewer}
           data={data}
+          queryVersion={displayQueryVersion}
           showLoading={showDelayedLoading}
           hasResult={hasResult}
           error={error}

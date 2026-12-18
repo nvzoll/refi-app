@@ -142,7 +142,7 @@ export const queryStatusAtom = atomFamily((path: IFirestorePath) =>
     if (isQuerySettled(current, settled, path)) {
       return { isLoading: false, hasResult: true, error: null };
     }
-    const hasResult = settled?.collectionPath === path;
+    const hasResult = get(displayQueryVersionAtom(path)) !== null;
     const failed = get(queryErrorAtom);
     if (
       current.collectionPath === path &&

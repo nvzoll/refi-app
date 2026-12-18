@@ -3,7 +3,6 @@ import { createStore } from "jotai";
 import { GeoPoint } from "firebase/firestore";
 import { ClientDocumentSnapshot } from "@/types/ClientDocumentSnapshot";
 import {
-  applyDocUpdates,
   applyQueryResultAtom,
   collectionWithQueryAtom,
   displayQueryVersionAtom,
@@ -284,15 +283,8 @@ describe("query transition state", () => {
     const shownVersion = store.get(displayQueryVersionAtom("/users"));
     expect(shownVersion).toBe(1);
 
-    applyDocUpdates(
-      (anAtom: any, ...args: any[]) => store.set(anAtom, ...args),
-      {
-        added: [makeDoc("/users", "a", shownVersion!)],
-        modified: [],
-        removed: [],
-        override: false,
-      }
-    );
+    const doc = makeDoc("/users", "a", shownVersion!);
+    store.set(docAtom(doc.ref.path), doc);
 
     expect(
       store.get(collectionWithQueryAtom("/users")).map((doc) => doc.id)

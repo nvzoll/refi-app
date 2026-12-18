@@ -1,5 +1,6 @@
 import {
   collectionWithQueryAtom,
+  queryStatusAtom,
   totalDocsWithQueryAtom,
 } from "@/atoms/firestore";
 import { actionNewDocument } from "@/atoms/firestore.action";
@@ -122,6 +123,8 @@ const Filters = () => {
     useAtom(isModalPickProperty);
 
   const totalDocs = useAtomValue(totalDocsWithQueryAtom(collectionPath));
+  const { hasResult } = useAtomValue(queryStatusAtom(collectionPath));
+  const showDocCount = hasResult || collectionPath === "/";
 
   const [isShowSorterList, setShowSorterList] = useAtom(isModalSorter);
   const propertyBtnRef = useRef<HTMLButtonElement>(null);
@@ -200,9 +203,11 @@ const Filters = () => {
         </div>
         <div className="flex flex-row items-center gap-2">
           <div className="flex flex-row items-center">
-            <div className="space-x-1 text-sm">
-              <strong>{totalDocs}</strong> document(s)
-            </div>
+            {showDocCount && (
+              <div className="space-x-1 text-sm">
+                <strong>{totalDocs}</strong> document(s)
+              </div>
+            )}
             <div className="flex flex-row items-center gap-1">
               <PreviousButton />
               <NextButton />

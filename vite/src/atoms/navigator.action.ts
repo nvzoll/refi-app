@@ -7,7 +7,12 @@ import {
   serializeQuerySnapshot,
 } from "firestore-serializers";
 import { uniq, uniqueId } from "es-toolkit/compat";
-import { collectionWithQueryAtom, docAtom, queryDocOrder } from "./firestore";
+import {
+  collectionWithQueryAtom,
+  docAtom,
+  queryDocOrder,
+  queryStatusAtom,
+} from "./firestore";
 import { actionAddPathExpander } from "./firestore.action";
 import {
   IQueryResult,
@@ -83,6 +88,9 @@ export const actionSubmitQuery = async (
 
 export const actionQueryPage = async (isNext = true): Promise<boolean> => {
   const collectionPath = store.get(navigatorCollectionPathAtom);
+  if (store.get(queryStatusAtom(collectionPath)).isLoading) {
+    return false;
+  }
   const lastQuery = queryHistory[queryHistory.length - 2];
   const currentQuery = queryHistory[queryHistory.length - 1];
 

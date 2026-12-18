@@ -4,11 +4,11 @@ import {
 } from "@/types/ClientDocumentSnapshot";
 import { getParentPath } from "@/utils/common";
 import { getFirestoreType } from "@/utils/simplifr";
-import { difference, isObject } from "es-toolkit/compat";
+import { difference, isObject, uniq } from "es-toolkit/compat";
 import * as immutable from "object-path-immutable";
-import { atom, SetStateAction } from "jotai";
+import { atom, SetStateAction, Setter } from "jotai";
 import { atomFamily } from "jotai-family";
-import { queryVersionAtom } from "./navigator";
+import { IQueryVersion, queryVersionAtom } from "./navigator";
 import { resolveUpdate } from "./store";
 
 type IFirestorePath = string;
@@ -73,10 +73,161 @@ export const queryDocOrder = atomFamily((_queryVersion: number) =>
   atom<string[]>([])
 );
 
+export interface ISettledQuery {
+  collectionPath: string;
+  queryVersion: number;
+}
+
+export interface IQueryError {
+  queryVersion: number;
+  message: string;
+}
+
+export interface IQueryStatus {
+  isLoading: boolean;
+  hasResult: boolean;
+  error: string | null;
+}
+
+export interface IStoreDocsUpdate {
+  added: ClientDocumentSnapshot[];
+  modified: ClientDocumentSnapshot[];
+  removed: ClientDocumentSnapshot[];
+  override: boolean;
+}
+
+export interface IApplyQueryResult {
+  collectionPath: string;
+  queryVersion: number;
+  isInitResult: boolean;
+  added: ClientDocumentSnapshot[];
+  modified: ClientDocumentSnapshot[];
+  removed: ClientDocumentSnapshot[];
+}
+
+export const settledQueryAtom = atom<ISettledQuery | null>(null);
+
+export const queryErrorAtom = atom<IQueryError | null>(null);
+
+const isQuerySettled = (
+  current: IQueryVersion,
+  settled: ISettledQuery | null,
+  path: string
+): boolean =>
+  current.collectionPath === path &&
+  settled?.collectionPath === path &&
+  settled.queryVersion === current.queryVersion;
+
+export const displayQueryVersionAtom = atomFamily((path: IFirestorePath) =>
+  atom<number | null>((get) => {
+    const current = get(queryVersionAtom);
+    const settled = get(settledQueryAtom);
+    if (isQuerySettled(current, settled, path)) {
+      return current.queryVersion;
+    }
+    if (settled?.collectionPath === path) {
+      return settled.queryVersion;
+    }
+    return null;
+  })
+);
+
+export const queryStatusAtom = atomFamily((path: IFirestorePath) =>
+  atom<IQueryStatus>((get) => {
+    if (path === "/") {
+      return { isLoading: false, hasResult: false, error: null };
+    }
+    const current = get(queryVersionAtom);
+    const settled = get(settledQueryAtom);
+    if (isQuerySettled(current, settled, path)) {
+      return { isLoading: false, hasResult: true, error: null };
+    }
+    const hasResult = settled?.collectionPath === path;
+    const failed = get(queryErrorAtom);
+    if (
+      current.collectionPath === path &&
+      failed?.queryVersion === current.queryVersion
+    ) {
+      return { isLoading: false, hasResult, error: failed.message };
+    }
+    return { isLoading: true, hasResult, error: null };
+  })
+);
+
+export const applyDocUpdates = (
+  set: Setter,
+  { added, modified, removed, override }: IStoreDocsUpdate
+): void => {
+  added.forEach((doc) => {
+    if (override) {
+      set(docAtom(doc.ref.path), doc);
+    } else {
+      set(docAtom(doc.ref.path), (curDoc) => {
+        if (curDoc?.isChanged()) {
+          return curDoc;
+        }
+
+        return doc;
+      });
+    }
+  });
+
+  modified.forEach((doc) => {
+    set(docAtom(doc.ref.path), doc);
+  });
+
+  removed.forEach((doc) => {
+    set(docAtom(doc.ref.path), null);
+  });
+};
+
+export const applyQueryResultAtom = atom(
+  null,
+  (
+    get,
+    set,
+    {
+      collectionPath,
+      queryVersion,
+      isInitResult,
+      added,
+      modified,
+      removed,
+    }: IApplyQueryResult
+  ) => {
+    const addedPaths = added.map((doc) => doc.ref.path);
+    if (isInitResult) {
+      set(queryDocOrder(queryVersion), addedPaths);
+    } else {
+      set(queryDocOrder(queryVersion), (paths) =>
+        uniq([...paths, ...addedPaths])
+      );
+    }
+
+    applyDocUpdates(set, { added, modified, removed, override: false });
+
+    const settled = get(settledQueryAtom);
+    if (
+      settled?.collectionPath !== collectionPath ||
+      settled.queryVersion !== queryVersion
+    ) {
+      set(settledQueryAtom, { collectionPath, queryVersion });
+    }
+
+    const failed = get(queryErrorAtom);
+    if (failed?.queryVersion === queryVersion) {
+      set(queryErrorAtom, null);
+    }
+  }
+);
+
 // NOTICE: This atom is impact your performance
 export const collectionWithQueryAtom = atomFamily((path: IFirestorePath) =>
   atom<ClientDocumentSnapshot[]>((get) => {
-    const { queryVersion } = get(queryVersionAtom);
+    const queryVersion = get(displayQueryVersionAtom(path));
+    if (queryVersion === null) {
+      return [];
+    }
     const docsOrder = get(queryDocOrder(queryVersion));
 
     const docsLibrary = get(docsLibraryAtom);

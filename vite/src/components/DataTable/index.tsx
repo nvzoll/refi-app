@@ -1,4 +1,4 @@
-import { collectionWithQueryAtom } from "@/atoms/firestore";
+import { collectionWithQueryAtom, queryStatusAtom } from "@/atoms/firestore";
 import {
   actionDeleteDoc,
   actionDuplicateDoc,
@@ -32,7 +32,14 @@ import {
 } from "@/utils/common";
 import classNames from "classnames";
 import { get, sumBy, throttle, uniqueId } from "es-toolkit/compat";
-import React, { useCallback, useEffect, useMemo, useRef } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { Spinner } from "@zendeskgarden/react-loaders";
 import { Scrollbars } from "react-custom-scrollbars";
 import {
   useFlexLayout,
@@ -48,15 +55,22 @@ import { useAtomValue, useSetAtom } from "jotai";
 import EditableCell, { IDReadOnlyField } from "../EditableCell";
 
 const EASY_SCROLL_COLUMN_COUNT = 5;
+const LOADING_INDICATOR_DELAY_MS = 150;
 
 function TableWrapper({
   columns,
   data,
+  showLoading,
+  hasResult,
+  error,
   onRowClick,
   onSortColumn,
 }: {
   columns: any[];
   data: ClientDocumentSnapshot[];
+  showLoading: boolean;
+  hasResult: boolean;
+  error: string | null;
   onRowClick: (
     e: React.MouseEvent<HTMLDivElement, MouseEvent>,
     doc: ClientDocumentSnapshot
@@ -304,9 +318,19 @@ function TableWrapper({
                 );
               })}
             </thead>
-            <tbody {...getTableBodyProps()} className="block h-full">
+            <tbody {...getTableBodyProps()} className="relative block h-full">
+              {showLoading && hasResult && (
+                <div className="absolute top-0 left-0 right-0 z-10 h-0.5 overflow-hidden bg-blue-100 pointer-events-none dark:bg-blue-900">
+                  <div className="w-1/3 h-full bg-blue-500 loading-bar-indicator" />
+                </div>
+              )}
               <Scrollbars
-                style={{ height: height - 36, width }}
+                style={{
+                  height: height - 36,
+                  width,
+                  opacity: showLoading && hasResult ? 0.6 : 1,
+                  transition: "opacity 150ms",
+                }}
                 autoHide
                 onScroll={handleScroll}
                 onScrollStop={handleScrollStop}
@@ -328,6 +352,22 @@ function TableWrapper({
                   {RenderRow}
                 </FixedSizeList>
               </Scrollbars>
+              {showLoading && !hasResult && (
+                <div
+                  className="absolute top-0 left-0 flex items-center justify-center pointer-events-none"
+                  style={{ height: height - 36, width }}
+                >
+                  <Spinner size="28" delayMS={0} />
+                </div>
+              )}
+              {error && !hasResult && (
+                <div
+                  className="absolute top-0 left-0 flex items-center justify-center p-4 text-sm text-center text-red-600 select-text dark:text-red-400"
+                  style={{ height: height - 36, width }}
+                >
+                  {error}
+                </div>
+              )}
             </tbody>
           </table>
         );
@@ -461,7 +501,26 @@ function DataTable() {
   const collectionPath = useAtomValue(navigatorCollectionPathAtom);
   const setPath = useSetAtom(navigatorPathAtom);
   const data = useAtomValue(collectionWithQueryAtom(collectionPath));
+  const queryStatus = useAtomValue(queryStatusAtom(collectionPath));
+  const { isLoading, hasResult, error } = queryStatus;
   const properties = useAtomValue(propertyListAtom(collectionPath));
+  const [delayedLoading, setDelayedLoading] = useState<
+    typeof queryStatus | null
+  >(null);
+
+  useEffect(() => {
+    if (!isLoading) {
+      return;
+    }
+    const timer = setTimeout(() => {
+      setDelayedLoading(queryStatus);
+    }, LOADING_INDICATOR_DELAY_MS);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [isLoading, queryStatus]);
+
+  const showDelayedLoading = isLoading && delayedLoading === queryStatus;
 
   useAsync(async () => {
     // Auto set property if it haven't set
@@ -698,13 +757,26 @@ function DataTable() {
   );
 
   return (
-    <div className="w-full h-full mt-2 border-l border-r border-gray-300 dark:border-gray-600">
-      <TableWrapper
-        columns={columnViewer}
-        data={data}
-        onRowClick={handleRowClick}
-        onSortColumn={handleSortColumn}
-      />
+    <div className="flex flex-col w-full h-full mt-2 border-l border-r border-gray-300 dark:border-gray-600">
+      {error && hasResult && (
+        <div
+          role="alert"
+          className="px-2 py-1 text-xs text-red-700 border-b border-red-200 select-text bg-red-50 dark:text-red-300 dark:bg-red-900/30 dark:border-red-800"
+        >
+          {error}
+        </div>
+      )}
+      <div className="relative flex-1 min-h-0">
+        <TableWrapper
+          columns={columnViewer}
+          data={data}
+          showLoading={showDelayedLoading}
+          hasResult={hasResult}
+          error={error}
+          onRowClick={handleRowClick}
+          onSortColumn={handleSortColumn}
+        />
+      </div>
     </div>
   );
 }

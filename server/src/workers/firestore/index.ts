@@ -268,7 +268,7 @@ export default class FireStoreService {
       (error) => {
         log.error(error);
 
-        this.ctx.ipc.send("error", { error: error.message });
+        this.ctx.ipc.send("error", { error: error.message, queryVersion });
       }
     );
     // TODO: Handle error

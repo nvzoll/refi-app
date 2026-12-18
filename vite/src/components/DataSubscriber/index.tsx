@@ -1,5 +1,9 @@
-import { queryDocOrder } from "@/atoms/firestore";
-import { actionGetDocs, actionStoreDocs } from "@/atoms/firestore.action";
+import {
+  actionApplyQueryResult,
+  actionGetDocs,
+  actionSetQueryError,
+  actionStoreDocs,
+} from "@/atoms/firestore.action";
 import {
   navigatorCollectionPathAtom,
   navigatorPathAtom,
@@ -8,12 +12,10 @@ import {
   sorterAtom,
 } from "@/atoms/navigator";
 import { actionSubmitQuery } from "@/atoms/navigator.action";
-import { store } from "@/atoms/store";
 import { notifyErrorPromise } from "@/atoms/ui.action";
 import { ClientDocumentSnapshot } from "@/types/ClientDocumentSnapshot";
 import { getCollectionPath, isCollection } from "@/utils/common";
 import { deserializeDocumentSnapshotArray } from "firestore-serializers";
-import { uniq } from "es-toolkit/compat";
 import { useEffect, useRef } from "react";
 import { useAtomValue } from "jotai";
 import { GeoPoint, Timestamp } from "firebase/firestore";
@@ -22,6 +24,7 @@ interface ISubscribeResponse {
   modifiedData: string;
   removedData: string;
   totalDocs: number;
+  queryVersion: number;
   isInitResult: boolean;
 }
 
@@ -63,6 +66,7 @@ const DataSubscriber = () => {
       return;
     }
 
+    let cancelled = false;
     unsubscribe();
     const topicKey = `${queryCollectionPath}.table`;
     listener.current = window.listen(
@@ -71,11 +75,12 @@ const DataSubscriber = () => {
         addedData,
         modifiedData,
         removedData,
+        queryVersion: payloadQueryVersion,
         isInitResult,
       }: ISubscribeResponse) => {
-        // if (totalDocs > 50) {
-        //   actionTriggerLoadData(totalDocs);
-        // }
+        if (cancelled || payloadQueryVersion !== queryVersion) {
+          return;
+        }
 
         const addedDocs = ClientDocumentSnapshot.transformFromFirebase(
           deserializeDocumentSnapshotArray(addedData, GeoPoint, Timestamp),
@@ -92,26 +97,29 @@ const DataSubscriber = () => {
           queryVersion
         );
 
-        // Save list of collection to respect the order
-        if (isInitResult) {
-          store.set(
-            queryDocOrder(queryVersion),
-            addedDocs.map((doc) => doc.ref.path)
-          );
-        } else {
-          store.set(queryDocOrder(queryVersion), (paths) =>
-            uniq([...paths, ...addedDocs.map((doc) => doc.ref.path)])
-          );
-        }
+        actionApplyQueryResult({
+          collectionPath: queryCollectionPath,
+          queryVersion,
+          isInitResult,
+          added: addedDocs,
+          modified: modifiedDocs,
+          removed: removedDocs,
+        });
+      }
+    );
 
-        // Take a little bit delay wait for the component transform in to Loading state
-        setTimeout(() => {
-          actionStoreDocs({
-            added: addedDocs,
-            modified: modifiedDocs,
-            removed: removedDocs,
-          });
-        }, 0);
+    const unsubscribeError = window.listen(
+      "error",
+      ({
+        error,
+        queryVersion: errorVersion,
+      }: {
+        error: string;
+        queryVersion?: number;
+      }) => {
+        if (!cancelled && errorVersion === queryVersion) {
+          actionSetQueryError(queryVersion, error);
+        }
       }
     );
 
@@ -128,11 +136,22 @@ const DataSubscriber = () => {
         endBefore,
       })
       .then(({ id }) => {
+        if (cancelled) {
+          void window.send("fs.unsubscribe", { id });
+          return;
+        }
         subscribeId.current = id;
       })
-      .catch(notifyErrorPromise);
+      .catch((error) => {
+        if (!cancelled) {
+          actionSetQueryError(queryVersion, error.message);
+        }
+        notifyErrorPromise(error);
+      });
 
     return () => {
+      cancelled = true;
+      unsubscribeError();
       unsubscribe();
     };
   }, [queryVersion, withQuerier]);

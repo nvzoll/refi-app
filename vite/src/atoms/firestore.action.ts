@@ -1,5 +1,5 @@
 import { ClientDocumentSnapshot } from "@/types/ClientDocumentSnapshot";
-import { newId, prettifyPath } from "@/utils/common";
+import { getParentPath, newId, prettifyPath } from "@/utils/common";
 import {
   deserializeDocumentSnapshotArray,
   serializeQuerySnapshot,
@@ -7,14 +7,20 @@ import {
 import { atom } from "jotai";
 import { differenceBy, uniq, uniqBy } from "es-toolkit/compat";
 import {
+  applyDocUpdates,
+  applyQueryResultAtom,
   changedDocAtom,
   collectionAtom,
   deletedDocsAtom,
+  displayQueryVersionAtom,
   docAtom,
   collectionHasBeenDeleteAtom,
+  IApplyQueryResult,
+  IStoreDocsUpdate,
   newDocsAtom,
   parseFSUrl,
   pathExpanderPureAtom,
+  queryErrorAtom,
   fieldAtom,
   buildFSUrl,
 } from "./firestore";
@@ -26,39 +32,25 @@ import { notifyErrorPromise } from "./ui.action";
 import { convertFSValue } from "@/utils/fieldConverter";
 import { GeoPoint, Timestamp } from "firebase/firestore";
 
-interface IStoreDocsUpdate {
-  added: ClientDocumentSnapshot[];
-  modified: ClientDocumentSnapshot[];
-  removed: ClientDocumentSnapshot[];
-  override: boolean;
-}
+const getDisplayQueryVersion = (collectionPath: string | null): number =>
+  (collectionPath !== null
+    ? store.get(displayQueryVersionAtom(collectionPath))
+    : null) ?? store.get(queryVersionAtom).queryVersion;
 
-const storeDocsAtom = atom(
-  null,
-  (get, set, { added, modified, removed, override }: IStoreDocsUpdate) => {
-    added.forEach((doc) => {
-      if (override) {
-        set(docAtom(doc.ref.path), doc);
-      } else {
-        set(docAtom(doc.ref.path), (curDoc) => {
-          if (curDoc?.isChanged()) {
-            return curDoc;
-          }
+const storeDocsAtom = atom(null, (_get, set, update: IStoreDocsUpdate) => {
+  applyDocUpdates(set, update);
+});
 
-          return doc;
-        });
-      }
-    });
+export const actionApplyQueryResult = (update: IApplyQueryResult): void => {
+  store.set(applyQueryResultAtom, update);
+};
 
-    modified.forEach((doc) => {
-      set(docAtom(doc.ref.path), doc);
-    });
-
-    removed.forEach((doc) => {
-      set(docAtom(doc.ref.path), null);
-    });
-  }
-);
+export const actionSetQueryError = (
+  queryVersion: number,
+  message: string
+): void => {
+  store.set(queryErrorAtom, { queryVersion, message });
+};
 
 export const actionStoreDocs = (
   {
@@ -246,7 +238,6 @@ export const actionReverseDocChange = async (
   docPath: string,
   type: "new" | "modified" | "deleted"
 ): Promise<any> => {
-  const { queryVersion } = store.get(queryVersionAtom);
   // TODO: Do we really need to fetch the data again?
 
   if (type === "new") {
@@ -264,6 +255,7 @@ export const actionReverseDocChange = async (
         GeoPoint,
         Timestamp
       );
+      const queryVersion = getDisplayQueryVersion(getParentPath(docPath));
 
       actionStoreDocs(
         {
@@ -283,8 +275,6 @@ export const actionReverseDocChange = async (
 };
 
 export const actionGetDocs = async (paths: string[]) => {
-  const { queryVersion } = store.get(queryVersionAtom);
-
   return window
     .send("fs.getDocs", {
       docs: paths,
@@ -294,6 +284,9 @@ export const actionGetDocs = async (paths: string[]) => {
         response,
         GeoPoint,
         Timestamp
+      );
+      const queryVersion = getDisplayQueryVersion(
+        paths[0] ? getParentPath(paths[0]) : null
       );
 
       actionStoreDocs(
@@ -360,7 +353,7 @@ export const actionNewDocument = async (
   const newDocId = id || newId();
   const newPath = prettifyPath(`${collectionPath}/${newDocId}`);
 
-  const { queryVersion } = store.get(queryVersionAtom);
+  const queryVersion = getDisplayQueryVersion(collectionPath);
   store.set(
     docAtom(newPath),
     new ClientDocumentSnapshot({}, newDocId, newPath, queryVersion, true)

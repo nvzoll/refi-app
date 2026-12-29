@@ -375,7 +375,7 @@ function TableWrapper({
               )}
               {error && !hasResult && (
                 <div
-                  className="absolute top-0 left-0 flex items-center justify-center p-4 text-sm text-center text-red-600 select-text dark:text-red-400"
+                  className="absolute top-0 left-0 flex items-center justify-center p-4 text-sm text-center text-red-600 select-text wrap-anywhere dark:text-red-400"
                   style={{ height: height - 36, width }}
                 >
                   {error}
@@ -780,7 +780,7 @@ function DataTable() {
       {error && hasResult && (
         <div
           role="alert"
-          className="px-2 py-1 text-xs text-red-700 border-b border-red-200 select-text bg-red-50 dark:text-red-300 dark:bg-red-900/30 dark:border-red-800"
+          className="px-2 py-1 text-xs text-red-700 border-b border-red-200 select-text wrap-anywhere bg-red-50 dark:text-red-300 dark:bg-red-900/30 dark:border-red-800"
         >
           {error}
         </div>

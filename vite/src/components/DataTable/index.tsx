@@ -131,6 +131,7 @@ function TableWrapper({
 
   useEffect(() => {
     (scrollerRef.current as any)?.scrollToTop();
+    (listRef.current as any)?.scrollTo(0);
   }, [queryVersion]);
 
   useEffect(() => {

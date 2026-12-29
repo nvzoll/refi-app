@@ -268,10 +268,9 @@ export default class FireStoreService {
       (error) => {
         log.error(error);
 
-        this.ctx.ipc.send("error", { error: error.message });
+        this.ctx.ipc.send("error", { error: error.message, queryVersion });
       }
     );
-    // TODO: Handle error
 
     const listenerData = {
       id: uuidv4(),
@@ -331,14 +330,14 @@ export default class FireStoreService {
     try {
       const docsTrunk = chunk(docsSnapshot, 500); // Split by 500 each chunk
       // TODO: Make it parallel. I think can not since FireStore only allow about 1k write ops /sec
-      docsTrunk.forEach(async (chunk) => {
+      for (const docsChunk of docsTrunk) {
         const batch = fs.batch();
-        chunk.forEach((docSnapshot) => {
+        docsChunk.forEach((docSnapshot) => {
           batch.set(fs.doc(docSnapshot.ref.path), docSnapshot.data());
         });
 
         await batch.commit();
-      });
+      }
 
       log.verbose("Transaction success!");
     } catch (e) {
@@ -394,15 +393,15 @@ export default class FireStoreService {
     );
 
     const docsTrunk = chunk(docsSnapshot, 500); // Split by 500 each chunk
-    docsTrunk.forEach(async (chunk) => {
+    for (const docsChunk of docsTrunk) {
       const batch = fs.batch();
-      chunk.forEach((doc) => {
+      docsChunk.forEach((doc) => {
         const newDocRef = fs.doc(doc.ref.path);
         batch.set(newDocRef, doc.data());
       });
 
       await batch.commit();
-    });
+    }
 
     // Send new docs to background
     // TODO: Move data_background to another function

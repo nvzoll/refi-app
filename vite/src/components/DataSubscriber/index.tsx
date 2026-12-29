@@ -3,7 +3,10 @@ import {
   actionGetDocs,
   actionSetQueryError,
   actionStoreDocs,
+  getDisplayQueryVersion,
 } from "@/atoms/firestore.action";
+import { queryStatusAtom } from "@/atoms/firestore";
+import { store } from "@/atoms/store";
 import {
   navigatorCollectionPathAtom,
   navigatorPathAtom,
@@ -176,26 +179,23 @@ const DataSubscriber = () => {
     const listener = window.listen(
       "data_background",
       ({ docs, type }: IDataBackgroundResponse) => {
+        const hasQueryError =
+          store.get(queryStatusAtom(collectionPath)).error !== null;
+        const transformDocs = () =>
+          ClientDocumentSnapshot.transformFromFirebase(
+            deserializeDocumentSnapshotArray(docs, GeoPoint, Timestamp),
+            getDisplayQueryVersion(collectionPath)
+          ).filter(
+            (doc) =>
+              hasQueryError ||
+              getCollectionPath(doc.ref.path) !== collectionPath
+          );
         switch (type) {
           case "added":
-            const addedDocs = ClientDocumentSnapshot.transformFromFirebase(
-              deserializeDocumentSnapshotArray(docs, GeoPoint, Timestamp),
-              queryVersion
-            ).filter(
-              (doc) => getCollectionPath(doc.ref.path) !== collectionPath
-            );
-
-            actionStoreDocs({ added: addedDocs });
+            actionStoreDocs({ added: transformDocs() });
             break;
           case "modified":
-            const modifiedDocs = ClientDocumentSnapshot.transformFromFirebase(
-              deserializeDocumentSnapshotArray(docs, GeoPoint, Timestamp),
-              queryVersion
-            ).filter(
-              (doc) => getCollectionPath(doc.ref.path) !== collectionPath
-            );
-
-            actionStoreDocs({ modified: modifiedDocs });
+            actionStoreDocs({ modified: transformDocs() });
             break;
         }
       }

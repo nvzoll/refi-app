@@ -32,7 +32,7 @@ import { notifyErrorPromise } from "./ui.action";
 import { convertFSValue } from "@/utils/fieldConverter";
 import { GeoPoint, Timestamp } from "firebase/firestore";
 
-const getDisplayQueryVersion = (collectionPath: string | null): number =>
+export const getDisplayQueryVersion = (collectionPath: string | null): number =>
   (collectionPath !== null
     ? store.get(displayQueryVersionAtom(collectionPath))
     : null) ?? store.get(queryVersionAtom).queryVersion;

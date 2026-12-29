@@ -120,15 +120,8 @@ const isQuerySettled = (
 
 export const displayQueryVersionAtom = atomFamily((path: IFirestorePath) =>
   atom<number | null>((get) => {
-    const current = get(queryVersionAtom);
     const settled = get(settledQueryAtom);
-    if (isQuerySettled(current, settled, path)) {
-      return current.queryVersion;
-    }
-    if (settled?.collectionPath === path) {
-      return settled.queryVersion;
-    }
-    return null;
+    return settled?.collectionPath === path ? settled.queryVersion : null;
   })
 );
 

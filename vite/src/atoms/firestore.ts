@@ -8,7 +8,7 @@ import { difference, isObject, uniq } from "es-toolkit/compat";
 import * as immutable from "object-path-immutable";
 import { atom, SetStateAction, Setter } from "jotai";
 import { atomFamily } from "jotai-family";
-import { IQueryVersion, queryVersionAtom } from "./navigator";
+import { queryVersionAtom } from "./navigator";
 import { resolveUpdate } from "./store";
 
 type IFirestorePath = string;
@@ -109,15 +109,6 @@ export const settledQueryAtom = atom<ISettledQuery | null>(null);
 
 export const queryErrorAtom = atom<IQueryError | null>(null);
 
-const isQuerySettled = (
-  current: IQueryVersion,
-  settled: ISettledQuery | null,
-  path: string
-): boolean =>
-  current.collectionPath === path &&
-  settled?.collectionPath === path &&
-  settled.queryVersion === current.queryVersion;
-
 export const displayQueryVersionAtom = atomFamily((path: IFirestorePath) =>
   atom<number | null>((get) => {
     const settled = get(settledQueryAtom);
@@ -131,11 +122,14 @@ export const queryStatusAtom = atomFamily((path: IFirestorePath) =>
       return { isLoading: false, hasResult: false, error: null };
     }
     const current = get(queryVersionAtom);
-    const settled = get(settledQueryAtom);
-    if (isQuerySettled(current, settled, path)) {
+    const displayVersion = get(displayQueryVersionAtom(path));
+    if (
+      current.collectionPath === path &&
+      displayVersion === current.queryVersion
+    ) {
       return { isLoading: false, hasResult: true, error: null };
     }
-    const hasResult = get(displayQueryVersionAtom(path)) !== null;
+    const hasResult = displayVersion !== null;
     const failed = get(queryErrorAtom);
     if (
       current.collectionPath === path &&

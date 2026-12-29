@@ -204,7 +204,7 @@ const DataSubscriber = () => {
     return () => {
       listener();
     };
-  }, [queryVersion]);
+  }, [collectionPath]);
 
   return null;
 };
